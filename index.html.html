@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>할 일 보드</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Malgun Gothic", "Apple SD Gothic Neo", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #ffffff;
+      color: #111111;
+      padding: 16px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .board-wrapper {
+      flex: 1;
+      overflow-x: auto;
+      border: 1px solid #222;
+      display: flex;
+      min-height: 0;
+    }
+
+    .column {
+      flex: 1;
+      min-width: 210px;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #222;
+      background: #fff;
+    }
+
+    .column:last-child {
+      border-right: none;
+    }
+
+    .column.drag-over {
+      background: #f3f7ff;
+    }
+
+    .column-header {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 7px 6px;
+      border-bottom: 1px solid #222;
+      background: #fafafa;
+      user-select: none;
+    }
+
+    .task-list {
+      flex: 1;
+      padding: 8px 6px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .task-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 4px 4px 4px 2px;
+      border-radius: 4px;
+      position: relative;
+      cursor: grab;
+      transition: background 0.12s;
+    }
+
+    .task-item:hover {
+      background: #f5f5f5;
+    }
+
+    .task-item.dragging {
+      opacity: 0.4;
+    }
+
+    .task-item input[type="checkbox"] {
+      margin-top: 3px;
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+      flex-shrink: 0;
+      accent-color: #222;
+    }
+
+    .task-text {
+      flex: 1;
+      font-size: 13px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      outline: none;
+      border-radius: 3px;
+      padding: 1px 2px;
+      min-height: 18px;
+      cursor: text;
+    }
+
+    .task-text:focus {
+      background: #fff;
+      box-shadow: 0 0 0 1px #888;
+    }
+
+    .task-item.done .task-text {
+      text-decoration: line-through;
+      color: #888;
+    }
+
+    .delete-btn {
+      opacity: 0;
+      border: none;
+      background: transparent;
+      color: #999;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 4px;
+      flex-shrink: 0;
+      transition: opacity 0.12s, color 0.12s;
+    }
+
+    .task-item:hover .delete-btn {
+      opacity: 1;
+    }
+
+    .delete-btn:hover {
+      color: #d00;
+    }
+
+    .add-area {
+      border-top: 1px dashed #ccc;
+      padding: 6px;
+      background: #fcfcfc;
+    }
+
+    .add-input {
+      width: 100%;
+      border: 1px solid #d5d5d5;
+      border-radius: 3px;
+      padding: 5px 6px;
+      font-family: inherit;
+      font-size: 12.5px;
+      line-height: 1.4;
+      resize: none;
+      outline: none;
+      min-height: 30px;
+      max-height: 120px;
+      overflow-y: auto;
+      background: #fff;
+    }
+
+    .add-input:focus {
+      border-color: #222;
+    }
+
+    .add-input::placeholder {
+      color: #aaa;
+    }
+
+    .footer-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 6px;
+      font-size: 11.5px;
+      color: #777;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-badge {
+      font-weight: 600;
+      color: #2c7a2c;
+    }
+
+    .status-badge.saving {
+      color: #c77d00;
+    }
+
+    .status-badge.error {
+      color: #c00;
+    }
+
+    .footer-actions button {
+      font-size: 11.5px;
+      color: #555;
+      background: none;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      padding: 2px 8px;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+
+    .footer-actions button:hover {
+      background: #f0f0f0;
+      color: #111;
+    }
+  </style>
+</head>
+<body>
+  <div class="board-wrapper" id="board"></div>
+  <div class="footer-bar">
+    <div class="footer-left">
+      <span id="status" class="status-badge">불러오는 중...</span>
+      <span>Enter: 추가 / Shift+Enter: 줄바꿈 / 항목 클릭: 수정 / 드래그: 칸 이동</span>
+    </div>
+    <div class="footer-actions">
+      <button id="reloadBtn">새로고침</button>
+      <button id="clearDoneBtn">체크된 항목 비우기</button>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "여기에_웹앱_URL_붙여넣기";
+    const COLUMNS = ["오늘", "신부님", "사무장님", "완료", "언젠가", "물어보기"];
+
+    let data = {};
+    let dragged = null;
+    let saveTimer = null;
+
+    function initEmptyData() {
+      data = {};
+      COLUMNS.forEach(col => (data[col] = []));
+    }
+
+    function setStatus(text, type = "") {
+      const el = document.getElementById("status");
+      el.textContent = text;
+      el.className = "status-badge " + type;
+    }
+
+    function sortTasks(tasks) {
+      const active = tasks.filter(t => !t.done);
+      const done = tasks.filter(t => t.done);
+      return [...active, ...done];
+    }
+
+    function flattenData() {
+      const all = [];
+      const now = new Date().toISOString();
+      COLUMNS.forEach(col => {
+        data[col].forEach(t => {
+          all.push({
+            id: t.id,
+            column: col,
+            text: t.text,
+            done: Boolean(t.done),
+            updatedAt: now
+          });
+        });
+      });
+      return all;
+    }
+
+    async function loadFromSheet() {
+      setStatus("불러오는 중...", "saving");
+      initEmptyData();
+
+      try {
+        const res = await fetch(API_URL, { method: "GET" });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "불러오기 실패");
+
+        (json.tasks || []).forEach(t => {
+          const col = COLUMNS.includes(t.column) ? t.column : COLUMNS[0];
+          data[col].push({
+            id: t.id,
+            text: t.text,
+            done: Boolean(t.done)
+          });
+        });
+
+        setStatus("동기화됨");
+      } catch (err) {
+        console.error(err);
+        setStatus("불러오기 오류", "error");
+      }
+      render();
+    }
+
+    function scheduleSave() {
+      setStatus("저장 중...", "saving");
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveToSheet, 300);
+    }
+
+    async function saveToSheet() {
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ tasks: flattenData() })
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "저장 실패");
+        setStatus("저장됨");
+      } catch (err) {
+        console.error(err);
+        setStatus("저장 오류", "error");
+      }
+    }
+
+    function autoResize(el) {
+      el.style.height = "auto";
+      el.style.height = el.scrollHeight + "px";
+    }
+
+    function render() {
+      const board = document.getElementById("board");
+      board.innerHTML = "";
+
+      COLUMNS.forEach(colName => {
+        data[colName] = sortTasks(data[colName] || []);
+
+        const colEl = document.createElement("div");
+        colEl.className = "column";
+        colEl.dataset.col = colName;
+
+        colEl.addEventListener("dragover", e => {
+          e.preventDefault();
+          colEl.classList.add("drag-over");
+        });
+        colEl.addEventListener("dragleave", () => {
+          colEl.classList.remove("drag-over");
+        });
+        colEl.addEventListener("drop", e => {
+          e.preventDefault();
+          colEl.classList.remove("drag-over");
+          if (!dragged) return;
+          const { fromCol, taskId } = dragged;
+          if (fromCol === colName) return;
+
+          const idx = data[fromCol].findIndex(t => t.id === taskId);
+          if (idx === -1) return;
+          const [moved] = data[fromCol].splice(idx, 1);
+          data[colName].push(moved);
+          dragged = null;
+          render();
+          scheduleSave();
+        });
+
+        const header = document.createElement("div");
+        header.className = "column-header";
+        header.textContent = colName;
+        colEl.appendChild(header);
+
+        const listEl = document.createElement("div");
+        listEl.className = "task-list";
+
+        data[colName].forEach(task => {
+          const itemEl = document.createElement("div");
+          itemEl.className = "task-item" + (task.done ? " done" : "");
+          itemEl.draggable = true;
+
+          itemEl.addEventListener("dragstart", () => {
+            dragged = { fromCol: colName, taskId: task.id };
+            itemEl.classList.add("dragging");
+          });
+          itemEl.addEventListener("dragend", () => {
+            itemEl.classList.remove("dragging");
+            dragged = null;
+          });
+
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = task.done;
+          checkbox.addEventListener("change", () => {
+            task.done = checkbox.checked;
+            data[colName] = sortTasks(data[colName]);
+            render();
+            scheduleSave();
+          });
+
+          const textEl = document.createElement("div");
+          textEl.className = "task-text";
+          textEl.contentEditable = "true";
+          textEl.textContent = task.text;
+
+          textEl.addEventListener("keydown", e => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              textEl.blur();
+            }
+          });
+
+          textEl.addEventListener("focus", () => {
+            itemEl.draggable = false;
+          });
+
+          textEl.addEventListener("blur", () => {
+            itemEl.draggable = true;
+            const newText = textEl.innerText.replace(/\n$/, "");
+            if (newText.trim() === "") {
+              data[colName] = data[colName].filter(t => t.id !== task.id);
+              render();
+              scheduleSave();
+            } else if (newText !== task.text) {
+              task.text = newText;
+              render();
+              scheduleSave();
+            }
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.className = "delete-btn";
+          delBtn.textContent = "×";
+          delBtn.title = "삭제";
+          delBtn.addEventListener("click", () => {
+            data[colName] = data[colName].filter(t => t.id !== task.id);
+            render();
+            scheduleSave();
+          });
+
+          itemEl.appendChild(checkbox);
+          itemEl.appendChild(textEl);
+          itemEl.appendChild(delBtn);
+          listEl.appendChild(itemEl);
+        });
+
+        colEl.appendChild(listEl);
+
+        const addArea = document.createElement("div");
+        addArea.className = "add-area";
+
+        const input = document.createElement("textarea");
+        input.className = "add-input";
+        input.rows = 1;
+        input.placeholder = "할 일 입력 (Enter 추가)";
+        input.addEventListener("input", () => autoResize(input));
+        input.addEventListener("keydown", e => {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            const val = input.value.trim();
+            if (!val) return;
+            data[colName].push({
+              id: crypto.randomUUID(),
+              text: val,
+              done: false
+            });
+            render();
+            scheduleSave();
+            const updatedCols = document.querySelectorAll(".column");
+            const colIdx = COLUMNS.indexOf(colName);
+            if (updatedCols[colIdx]) {
+              updatedCols[colIdx].querySelector(".add-input").focus();
+            }
+          }
+        });
+
+        addArea.appendChild(input);
+        colEl.appendChild(addArea);
+        board.appendChild(colEl);
+      });
+    }
+
+    document.getElementById("reloadBtn").addEventListener("click", loadFromSheet);
+
+    document.getElementById("clearDoneBtn").addEventListener("click", () => {
+      if (!confirm("모든 칸에서 체크된 항목을 삭제할까요?")) return;
+      COLUMNS.forEach(col => {
+        data[col] = data[col].filter(t => !t.done);
+      });
+      render();
+      scheduleSave();
+    });
+
+    loadFromSheet();
+  </script>
+</body>
+</html>
